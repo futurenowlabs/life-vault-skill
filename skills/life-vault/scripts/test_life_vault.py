@@ -51,9 +51,20 @@ def main() -> int:
         results = run_json(vault, "search", "--query", "kitchen bulb E27")
         assert results and results[0]["id"] == record["id"]
 
-        updated = run_json(vault, "update", "--query", "kitchen bulb", "--fact", "socket=GU10")
+        updated = run_json(
+            vault,
+            "update",
+            "--query",
+            "kitchen bulb",
+            "--title",
+            "Kitchen bulb spec",
+            "--fact",
+            "socket=GU10",
+        )
+        assert updated["title"] == "Kitchen bulb spec"
         assert updated["facts"]["socket"] == "GU10"
-        assert updated["history"][0]["changes"][0]["old"] == "E27"
+        assert any(change["field"] == "title" for change in updated["history"][0]["changes"])
+        assert any(change["field"] == "facts.socket" and change["old"] == "E27" for change in updated["history"][0]["changes"])
 
         post = run_json(vault, "search", "--query", "GU10")
         assert post and post[0]["id"] == record["id"]
@@ -81,11 +92,31 @@ def main() -> int:
             '{"inputTokens":10,"outputTokens":5,"totalTokens":15}',
             "--provider-json",
             '{"name":"test"}',
+            "--summary",
+            "Example Store tax invoice total 123.45 USD.",
+            "--summary-source",
+            "model",
+            "--document-kind-suggestion",
+            "tax_invoice",
         )
         active = enriched["enrichments"][0]
         assert active["extractedFacts"]["merchant"] == "Example Store"
         assert active["sourceEvidence"]["sha256"] == record["evidence"][0]["sha256"]
         assert active["modelInvocationId"] == "test-call-001"
+        assert active["summary"] == "Example Store tax invoice total 123.45 USD."
+        assert active["displaySummary"] == "Example Store tax invoice total 123.45 USD."
+        assert active["summarySource"] == "model"
+        assert active["documentKindSuggestion"] == "tax_invoice"
+
+        summary_updated = run_json(
+            vault,
+            "enrichment-summary-set",
+            "--record-id",
+            record["id"],
+            "--summary",
+            "Example Store receipt summary updated.",
+        )
+        assert summary_updated["enrichments"][0]["summary"] == "Example Store receipt summary updated."
 
         enriched_results = run_json(vault, "search", "--query", "123.45")
         assert enriched_results and enriched_results[0]["id"] == record["id"]

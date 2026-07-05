@@ -40,6 +40,9 @@ python3 skills/life-vault/scripts/life_vault.py enrich \
   --query "Kitchen bulb" \
   --extractor "example-vision-adapter" \
   --text "Example LED bulb E27 9 W 2700 K" \
+  --summary "Example LED bulb: E27, 9 W, 2700 K." \
+  --summary-source model \
+  --document-kind-suggestion product_label \
   --fact socket=E27 \
   --fact power="9 W" \
   --fact colorTemperature="2700 K"
@@ -60,6 +63,8 @@ Hosts may add optional adapters for richer workflows:
 For chat clients, "file upload support" means the host adapter can turn platform-specific attachment handles into local files. Telegram `file_id`, Discord attachment URLs, Feishu/Lark file tokens, web uploads, and CLI file paths all need adapter-specific download/auth logic before they reach Life Vault core.
 
 Vision, OCR, and LLM support is also host-owned. Life Vault core does not choose a model, hold API keys, send image/PDF requests, write token ledgers, or define provider-specific prompts. A host may use any model provider or local OCR stack, then write the extracted result back through `life_vault.py enrich`.
+
+For v0.6.4-rc1, host extractors can also write a user-facing enrichment summary through `--summary`, `--summary-source`, and `--document-kind-suggestion`. Model summaries are display metadata for egress and quick scanning; structured facts and active extracted text remain the retrieval source of truth.
 
 ## What Is Not Included
 

@@ -695,18 +695,84 @@ def resolve_record_path(vault_dir: Path, record_id: Optional[str], query: Option
     return record_id, path
 
 
-def update_record(vault_dir: Path, record_id: Optional[str], query: Optional[str], facts: List[str]) -> Dict[str, Any]:
+def update_record(
+    vault_dir: Path,
+    record_id: Optional[str],
+    query: Optional[str],
+    facts: List[str],
+    title: Optional[str] = None,
+) -> Dict[str, Any]:
     record_id, path = resolve_record_path(vault_dir, record_id, query)
     record = load_record(path)
     timestamp = now_iso()
     changes = []
+    if title is not None:
+        next_title = normalize_text(title)
+        if not next_title:
+            raise ValueError("Title cannot be empty")
+        old_title = record.get("title")
+        if next_title != old_title:
+            record["title"] = next_title
+            changes.append({"field": "title", "old": old_title, "new": next_title})
     for key, value in parse_fact_patches(facts).items():
         old = record.setdefault("facts", {}).get(key)
         record["facts"][key] = value
         changes.append({"field": f"facts.{key}", "old": old, "new": value})
+    if not changes:
+        raise ValueError("Provide --title or at least one --fact update")
     record.setdefault("history", []).append({"at": timestamp, "changes": changes})
     record["updatedAt"] = timestamp
-    record["tags"] = extract_tags(record["facts"].get("raw_text", ""), record["facts"], record["category"])
+    record["tags"] = tags_for_record(record)
+    write_record(vault_dir, record)
+    index_record(vault_dir, record, path)
+    return record
+
+
+def update_enrichment_summary(
+    vault_dir: Path,
+    record_id: Optional[str],
+    query: Optional[str],
+    enrichment_id: Optional[str],
+    summary: str,
+) -> Dict[str, Any]:
+    record_id, path = resolve_record_path(vault_dir, record_id, query)
+    record = load_record(path)
+    summary_text = normalize_text(summary or "")
+    if not summary_text:
+        raise ValueError("Summary cannot be empty")
+    enrichments = record.get("enrichments") or []
+    target = None
+    if enrichment_id:
+        for enrichment in enrichments:
+            if enrichment.get("id") == enrichment_id:
+                target = enrichment
+                break
+    else:
+        for enrichment in reversed(enrichments):
+            if is_enrichment_active(enrichment):
+                target = enrichment
+                break
+    if not target:
+        raise ValueError("No matching enrichment found")
+    old_summary = target.get("summary")
+    if old_summary == summary_text:
+        return record
+    timestamp = now_iso()
+    target["summary"] = summary_text
+    record.setdefault("history", []).append(
+        {
+            "at": timestamp,
+            "changes": [
+                {
+                    "field": f"enrichments.{target.get('id')}.summary",
+                    "old": old_summary,
+                    "new": summary_text,
+                }
+            ],
+        }
+    )
+    record["updatedAt"] = timestamp
+    record["tags"] = tags_for_record(record)
     write_record(vault_dir, record)
     index_record(vault_dir, record, path)
     return record
@@ -978,6 +1044,9 @@ def enrich_record(
     model_invocation_id: Optional[str] = None,
     usage_json: Optional[str] = None,
     provider_json: Optional[str] = None,
+    summary: Optional[str] = None,
+    summary_source: Optional[str] = None,
+    document_kind_suggestion: Optional[str] = None,
     replace_existing: bool = False,
 ) -> Dict[str, Any]:
     record_id, path = resolve_record_path(vault_dir, record_id, query)
@@ -1012,6 +1081,15 @@ def enrich_record(
         "extractedText": text,
         "extractedFacts": facts,
     }
+    summary_text = normalize_text(summary or "")
+    if summary_text:
+        enrichment["summary"] = summary_text
+        enrichment["displaySummary"] = summary_text
+        source = normalize_text(summary_source or "")
+        enrichment["summarySource"] = source if source else "unknown"
+    kind_suggestion = normalize_text(document_kind_suggestion or "")
+    if kind_suggestion:
+        enrichment["documentKindSuggestion"] = kind_suggestion
     if model_invocation_id:
         enrichment["modelInvocationId"] = normalize_text(model_invocation_id)
     usage = load_json_arg(usage_json, "--usage-json")
@@ -1111,10 +1189,17 @@ def build_parser() -> argparse.ArgumentParser:
     search_cmd.add_argument("--query", required=True)
     search_cmd.add_argument("--limit", type=int, default=5)
 
-    update_cmd = sub.add_parser("update", help="Patch facts on an existing record")
+    update_cmd = sub.add_parser("update", help="Patch title or facts on an existing record")
     update_cmd.add_argument("--record-id")
     update_cmd.add_argument("--query")
-    update_cmd.add_argument("--fact", action="append", required=True)
+    update_cmd.add_argument("--title")
+    update_cmd.add_argument("--fact", action="append", default=[])
+
+    summary_cmd = sub.add_parser("enrichment-summary-set", help="Set a summary on an existing enrichment")
+    summary_cmd.add_argument("--record-id")
+    summary_cmd.add_argument("--query")
+    summary_cmd.add_argument("--enrichment-id")
+    summary_cmd.add_argument("--summary", required=True)
 
     enrich_cmd = sub.add_parser("enrich", help="Attach extracted evidence content to a record")
     enrich_cmd.add_argument("--record-id")
@@ -1129,6 +1214,9 @@ def build_parser() -> argparse.ArgumentParser:
     enrich_cmd.add_argument("--model-invocation-id")
     enrich_cmd.add_argument("--usage-json")
     enrich_cmd.add_argument("--provider-json")
+    enrich_cmd.add_argument("--summary")
+    enrich_cmd.add_argument("--summary-source")
+    enrich_cmd.add_argument("--document-kind-suggestion")
     enrich_cmd.add_argument(
         "--replace-existing",
         action="store_true",
@@ -1172,7 +1260,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "search":
             print_output(search(vault_dir, args.query, args.limit), args.json)
         elif args.command == "update":
-            print_output(update_record(vault_dir, args.record_id, args.query, args.fact), args.json)
+            print_output(update_record(vault_dir, args.record_id, args.query, args.fact, title=args.title), args.json)
+        elif args.command == "enrichment-summary-set":
+            print_output(
+                update_enrichment_summary(
+                    vault_dir,
+                    args.record_id,
+                    args.query,
+                    args.enrichment_id,
+                    args.summary,
+                ),
+                args.json,
+            )
         elif args.command == "enrich":
             print_output(
                 enrich_record(
@@ -1189,6 +1288,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     model_invocation_id=args.model_invocation_id,
                     usage_json=args.usage_json,
                     provider_json=args.provider_json,
+                    summary=args.summary,
+                    summary_source=args.summary_source,
+                    document_kind_suggestion=args.document_kind_suggestion,
                     replace_existing=args.replace_existing,
                 ),
                 args.json,

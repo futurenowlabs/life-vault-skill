@@ -1,6 +1,6 @@
 # Publication Notes
 
-Prepared local public bundle for `life-vault` v0.6.3 facts-first enrichment.
+Prepared local public bundle for `life-vault` v0.6.4-rc1 evidence-backed facts with summaries.
 
 ## Included
 
@@ -10,6 +10,8 @@ Prepared local public bundle for `life-vault` v0.6.3 facts-first enrichment.
 - Public schema/reference docs
 - Synthetic tests
 - Host adapter contract
+- Enrichment summary fields: `summary`, `displaySummary`, `summarySource`, and `documentKindSuggestion`
+- CLI support for title updates and enrichment summary patching
 
 ## Excluded
 
@@ -33,3 +35,7 @@ python3 /path/to/quick_validate.py skills/life-vault
 ```
 
 This directory is a prepared local package only. It has not been pushed or published.
+
+## v0.6.4-rc1 Hold
+
+Do not push until the workspace integration tests and final live Life Vault smoke tests are green. The public package remains host-neutral and intentionally excludes OpenClaw Telegram hook code, private records, and local vision/PDF runner implementations.

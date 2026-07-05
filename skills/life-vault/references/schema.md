@@ -94,6 +94,10 @@ vault/
         "type": "file"
       },
       "extractedText": "Example LED bulb E27 9 W 2700 K",
+      "summary": "Example LED bulb: E27, 9 W, 2700 K.",
+      "displaySummary": "Example LED bulb: E27, 9 W, 2700 K.",
+      "summarySource": "model",
+      "documentKindSuggestion": "product_label",
       "extractedFacts": {
         "socket": "E27",
         "power": "9 W",
@@ -114,6 +118,10 @@ vault/
 `facts`, `tags`, active `enrichments[].extractedFacts`, `extractedText`, and original evidence are the base. They are useful even when no mature typed schema exists.
 
 Use `documentEnvelope`, `receipt-v1`, itinerary drafts, warranty drafts, or provider parsers only as derived surfaces. They should not be required before saving, searching, or answering.
+
+Enrichment summaries are display metadata. A host extractor may provide `displaySummary` from the same model/OCR pass and the helper stores it as active `summary` with `summarySource = "model"`. Deterministic summaries are appropriate as fallback, legacy backfill, cache reuse, or mature-parser renderers. Retrieval and answers should still prefer structured facts and active extracted text.
+
+`documentKindSuggestion` is a candidate signal, not a formal parser promotion. Hosts may use it to propose future parser/document-family support, but it should not silently change durable schema rules across users.
 
 ## Document Envelope
 

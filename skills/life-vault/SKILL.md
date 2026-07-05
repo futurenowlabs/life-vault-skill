@@ -1,6 +1,6 @@
 ---
 name: "life-vault"
-description: "Private facts-first vault for evidence-backed personal records."
+description: "Life Vault v0.6.4-rc1: evidence-backed facts with summaries."
 ---
 
 # Life Vault
@@ -112,6 +112,9 @@ python3 skills/life-vault/scripts/life_vault.py enrich \
   --evidence-path /path/to/photo.jpg \
   --extractor "host-vision-adapter" \
   --text "Example Store tax invoice total 123.45 USD" \
+  --summary "Example Store tax invoice total 123.45 USD." \
+  --summary-source model \
+  --document-kind-suggestion tax_invoice \
   --fact merchant="Example Store" \
   --fact total="123.45 USD"
 ```
@@ -127,6 +130,8 @@ Host adapters should:
 3. record usage and attribution in the host's ledger when required
 4. call `life_vault.py enrich` with extracted text, structured facts, confidence, source evidence, and optional invocation metadata
 
+Host extractors may pass a model-produced `--summary`, `--summary-source`, and `--document-kind-suggestion` into `life_vault.py enrich`. When the summary comes from the same model extraction call, use `summarySource = model`; deterministic summaries should remain fallback or mature-parser renderers. The summary is for user-facing scan/egress surfaces, while retrieval and answers should still prefer structured facts and active extracted text.
+
 Extractor commands or host adapters may return skipped outcomes for unsupported or over-budget evidence. Skipped extraction should leave captured evidence available for manual scoped processing instead of writing empty active enrichments.
 
 Read `references/schema.md` when changing the schema or adding ingestion surfaces. Read `references/host-adapters.md` when wiring Life Vault into a chat, OCR, vision, PDF, or local-rule host.
@@ -138,8 +143,9 @@ Read `references/schema.md` when changing the schema or adding ingestion surface
   - `alias-add`, `alias-list`, `alias-test`: manage multilingual prefix aliases
   - `capture`: create an evidence-first fact record
   - `search`: query by FTS and fallback substring matching
-  - `update`: patch facts and preserve correction history
-  - `enrich`: attach externally extracted evidence text/facts without invoking models
+  - `update`: patch titles/facts and preserve correction history
+  - `enrichment-summary-set`: patch an active enrichment summary without re-running extraction
+  - `enrich`: attach externally extracted evidence text/facts/summaries without invoking models
 - `scripts/test_life_vault.py`
   - runs synthetic smoke/regression tests with a temporary vault
 
