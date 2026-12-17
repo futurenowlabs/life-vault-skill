@@ -8,6 +8,8 @@ indexing, alias management, search, and correction history.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import tempfile
 import hashlib
 import json
 import os
@@ -44,7 +46,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "maxDefaultAnswerRecords": 3,
     },
     "enrichmentPolicy": {
-        "autoEnrich": True,
+        "autoEnrich": False,
+        "owner": "agent",
         "maxEvidenceBytes": 20 * 1024 * 1024,
         "autoEnrichPdfMaxPages": 5,
         "pdfNativeTextMaxChars": 80000,
@@ -386,11 +389,28 @@ def record_search_text(record: Dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+@contextmanager
+def writer_lock(root: Path):
+    """Local SQLite lock shared by the hook CLI and Agent; never held over inference."""
+    root.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(root / ".intake-lock.sqlite", timeout=15)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        yield
+    finally:
+        con.close()
+
+
 def write_record(vault_dir: Path, record: Dict[str, Any]) -> Path:
     path = vault_paths(vault_dir)["records"] / f"{record['id']}.json"
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(record, handle, ensure_ascii=False, indent=2, sort_keys=True)
-        handle.write("\n")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".record-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
     return path
 
 
@@ -451,6 +471,16 @@ def capture(
         alias_info, body = alias_match
     if not body:
         raise ValueError("Capture text is empty after alias parsing")
+    # Close a hook/agent race after the hook's preflight duplicate check.
+    if message_id and config["enrichmentPolicy"].get("owner") == "agent":
+        hashes = {hashlib.sha256(Path(f).expanduser().read_bytes()).hexdigest() for f in evidence_paths or []}
+        for file in (vault_dir / "records").glob("*.json"):
+            prior = load_record(file)
+            if prior.get("validity", {}).get("archived") or prior.get("accessScope") != (access_scope or config.get("defaultAccessScope")):
+                continue
+            old = {item["sha256"] for item in prior.get("evidence", [])}
+            if (hashes and hashes <= old) or (not hashes and prior.get("source", {}).get("messageId") == message_id):
+                return prior
     category = infer_category(body)
     facts = extract_facts(body)
     tags = extract_tags(body, facts, category)
@@ -728,6 +758,67 @@ def update_record(
     return record
 
 
+def attach_evidence(
+    vault_dir: Path,
+    record_id: Optional[str],
+    query: Optional[str],
+    evidence_paths: List[str],
+) -> Dict[str, Any]:
+    if not evidence_paths:
+        raise ValueError("Provide at least one --evidence")
+    record_id, path = resolve_record_path(vault_dir, record_id, query)
+    record = load_record(path)
+    existing = record.setdefault("evidence", [])
+    existing_shas = {item.get("sha256") for item in existing if item.get("sha256")}
+    existing_originals = {
+        str(Path(item.get("originalPath")).expanduser())
+        for item in existing
+        if item.get("originalPath")
+    }
+    new_paths: List[str] = []
+    for item in evidence_paths:
+        source = Path(item).expanduser()
+        if not source.exists() or not source.is_file():
+            raise FileNotFoundError(f"Evidence file not found: {source}")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        if digest in existing_shas or str(source) in existing_originals:
+            continue
+        new_paths.append(str(source))
+        existing_shas.add(digest)
+        existing_originals.add(str(source))
+    if not new_paths:
+        return record
+
+    timestamp = now_iso()
+    added = copy_evidence(vault_dir, record_id, new_paths)
+    existing.extend(added)
+    record.setdefault("history", []).append(
+        {
+            "at": timestamp,
+            "changes": [
+                {
+                    "field": "evidence",
+                    "old": None,
+                    "new": [
+                        {
+                            "path": item.get("path"),
+                            "originalPath": item.get("originalPath"),
+                            "sha256": item.get("sha256"),
+                            "type": item.get("type"),
+                        }
+                        for item in added
+                    ],
+                }
+            ],
+        }
+    )
+    record["updatedAt"] = timestamp
+    record["tags"] = tags_for_record(record)
+    write_record(vault_dir, record)
+    index_record(vault_dir, record, path)
+    return record
+
+
 def update_enrichment_summary(
     vault_dir: Path,
     record_id: Optional[str],
@@ -786,6 +877,8 @@ def find_evidence(record: Dict[str, Any], evidence_path: Optional[str], evidence
         for item in evidence_items:
             if item.get("sha256") == evidence_sha:
                 return item
+    if evidence_sha:
+        return None
     if evidence_path:
         target = str(Path(evidence_path).expanduser())
         for item in evidence_items:
@@ -1026,6 +1119,22 @@ def normalize_document_facts(facts: Dict[str, Any], text: str) -> Dict[str, Any]
     if not isinstance(facts, dict):
         return {}
     normalized = dict(facts)
+    mode = normalize_text(str(normalized.get("evidenceMode") or normalized.get("evidence_mode") or "")).lower().replace("-", "_").replace(" ", "_")
+    has_formal_signals = bool(
+        normalized.get("documentEnvelope")
+        or normalized.get("document")
+        or normalized.get("schemaVersion") in ("document-v1", "receipt-v1")
+        or normalized.get("retailReceipt")
+        or normalized.get("restaurantReceipt")
+        or normalized.get("travelItinerary")
+        or normalized.get("travelItineraryDraft")
+        or normalized.get("hotelBooking")
+        or normalized.get("hotelBookingDraft")
+        or normalized.get("utilityBill")
+        or normalized.get("utilityBillDraft")
+    )
+    if mode in ("fact_spec", "unknown_observation") and not has_formal_signals:
+        return normalized
     normalized["documentEnvelope"] = build_document_envelope(normalized, text)
     return normalized
 
@@ -1120,6 +1229,8 @@ def enrich_record(
     if superseded_ids:
         enrichment["replaces"] = [item for item in superseded_ids if item]
 
+    if evidence and extractor == "current-agent":
+        evidence.pop("recognition", None)
     record.setdefault("enrichments", []).append(enrichment)
     record["tags"] = tags_for_record(record)
     changes.append(
@@ -1195,6 +1306,11 @@ def build_parser() -> argparse.ArgumentParser:
     update_cmd.add_argument("--title")
     update_cmd.add_argument("--fact", action="append", default=[])
 
+    attach_cmd = sub.add_parser("attach-evidence", help="Attach evidence files to an existing record")
+    attach_cmd.add_argument("--record-id")
+    attach_cmd.add_argument("--query")
+    attach_cmd.add_argument("--evidence", action="append", default=[])
+
     summary_cmd = sub.add_parser("enrichment-summary-set", help="Set a summary on an existing enrichment")
     summary_cmd.add_argument("--record-id")
     summary_cmd.add_argument("--query")
@@ -1229,6 +1345,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     vault_dir = Path(args.vault_dir).expanduser()
+    with writer_lock(vault_dir):
+        return execute(args, vault_dir)
+
+
+def execute(args, vault_dir):
     try:
         if args.command == "init":
             ensure_vault(vault_dir)
@@ -1261,6 +1382,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print_output(search(vault_dir, args.query, args.limit), args.json)
         elif args.command == "update":
             print_output(update_record(vault_dir, args.record_id, args.query, args.fact, title=args.title), args.json)
+        elif args.command == "attach-evidence":
+            print_output(attach_evidence(vault_dir, args.record_id, args.query, args.evidence), args.json)
         elif args.command == "enrichment-summary-set":
             print_output(
                 update_enrichment_summary(

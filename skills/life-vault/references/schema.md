@@ -40,7 +40,8 @@ vault/
     "maxDefaultAnswerRecords": 3
   },
   "enrichmentPolicy": {
-    "autoEnrich": true,
+    "owner": "agent",
+    "autoEnrich": false,
     "maxEvidenceBytes": 20971520,
     "autoEnrichPdfMaxPages": 5,
     "pdfNativeTextMaxChars": 80000,
@@ -176,6 +177,8 @@ The helper stores durable JSON records and mirrors searchable fields into SQLite
 
 SQLite can be rebuilt from `records/`. Active enrichments are indexed; superseded enrichments remain in JSON history but are not the default answer surface.
 
+Evidence may be appended after the original capture when a host adapter resolves a prompt-first session such as `remember ticket -> PDF`. The append operation should copy the file into the existing record's `assets/<record-id>/` directory, skip evidence whose sha is already present, add a history entry with `field = "evidence"`, update `updatedAt`, and rebuild the search index. Appending evidence is a merge into the existing user intent, not a new capture.
+
 ## Compatibility Contract
 
 Schema and index changes should preserve this user-facing loop:
@@ -187,3 +190,5 @@ explicit capture -> evidence stored -> active enrichment -> useful facts -> natu
 Search helpers should tolerate natural question words, mixed-language text, punctuation differences, and common date variants. Strong constraints such as dates, long identifiers, and brand/provider names should rank above generic category words.
 
 Host routers should trigger Life Vault search for natural questions about previously saved private facts and documents. Retrieval routing is distinct from capture aliases.
+
+For prompt-first capture followed by evidence, host adapters should call `life_vault.py attach-evidence` before enrichment so the evidence-backed enrichment is written to the same record the user already saw saved.

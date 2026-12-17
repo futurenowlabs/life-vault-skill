@@ -2,6 +2,22 @@
 
 Life Vault is a private, facts-first vault for evidence-backed personal records. It is designed for agents that need to preserve useful details from user text, photos, PDFs, screenshots, labels, receipts, tickets, warranties, and other evidence without forcing every capture into a heavy schema.
 
+## 0.7.0-rc1 - Agent-first attachment intake
+
+This is a preview, not a stable release. Requires Python 3.9+ with SQLite FTS5.
+Install the entire skills/life-vault directory. Keep one persistent private vault
+outside the skill directory per user. For an explicit save, the agent should run:
+
+```bash
+python3 skills/life-vault/scripts/intake.py begin --vault-dir "$VAULT" --evidence "$FILE" --text "Product label"
+```
+
+Only a needs_agent response gives the caller a temporary claim. Use the current
+session to read the attachment; do not start another model job. Follow SKILL.md to
+commit verified fields or defer when vision is unavailable. The helper preserves
+originals, checks hashes and coordinates claims; it does not perform OCR or select
+providers. Reuse stored evidence instead of reading it twice.
+
 ## What This Package Contains
 
 - `skills/life-vault/SKILL.md`: reusable agent instructions
@@ -64,7 +80,7 @@ For chat clients, "file upload support" means the host adapter can turn platform
 
 Vision, OCR, and LLM support is also host-owned. Life Vault core does not choose a model, hold API keys, send image/PDF requests, write token ledgers, or define provider-specific prompts. A host may use any model provider or local OCR stack, then write the extracted result back through `life_vault.py enrich`.
 
-For v0.6.4-rc1, host extractors can also write a user-facing enrichment summary through `--summary`, `--summary-source`, and `--document-kind-suggestion`. Model summaries are display metadata for egress and quick scanning; structured facts and active extracted text remain the retrieval source of truth.
+Optional host extractors can also write a user-facing enrichment summary through `--summary`, `--summary-source`, and `--document-kind-suggestion`. Model summaries are display metadata for egress and quick scanning; structured facts and active extracted text remain the retrieval source of truth.
 
 ## What Is Not Included
 

@@ -1,41 +1,22 @@
-# Publication Notes
+# Life Vault 0.7.0-rc1
 
-Prepared local public bundle for `life-vault` v0.6.4-rc1 evidence-backed facts with summaries.
+Host-neutral prerelease for evaluation. Not a stable release.
 
-## Included
+- New agent-owned intake, original-file integrity checks, ten-minute claims,
+  duplicate reuse, explicit deferral, and structured readback.
+- Prompt-first evidence attachment retains the original note ID.
+- No background provider lookup, API keys, platform hooks, private records,
+  deployment settings or real user fixtures are bundled.
+- Use the core CLI and the agent helper with the same absolute vault path.
+  Existing records need no bulk rewrite. Back up the vault before testing.
+- A host that previously ran auto-enrichment must turn off concurrent readers
+  and their independent notifications before switching to agent mode.
+- Synthetic tests exercise the package, not model accuracy or live chat delivery.
+  Validate those separately with a non-sensitive attachment before production.
 
-- Apache-2.0 license
-- Core skill instructions
-- Standard-library CLI helper
-- Public schema/reference docs
-- Synthetic tests
-- Host adapter contract
-- Enrichment summary fields: `summary`, `displaySummary`, `summarySource`, and `documentKindSuggestion`
-- CLI support for title updates and enrichment summary patching
-
-## Excluded
-
-- Private vault records and evidence
-- Workspace memory files
-- Chat-specific hooks
-- Host-specific model/OCR/PDF runner scripts
-- Workspace-specific provider parsers and local-rule runtime/data
-- Real receipt, ticket, hotel, or travel validation fixtures
-- `__pycache__` and other generated cache files
-- Any GitHub remote or pushed repository state
-
-## Before Public Push
-
-- Decide whether the repository should include OpenClaw-specific installation instructions or stay host-neutral.
-- Run the validation commands from this directory:
+Run from the repository root:
 
 ```bash
 python3 skills/life-vault/scripts/test_life_vault.py
-python3 /path/to/quick_validate.py skills/life-vault
+python3 skills/life-vault/scripts/test_intake.py
 ```
-
-This directory is a prepared local package only. It has not been pushed or published.
-
-## v0.6.4-rc1 Hold
-
-Do not push until the workspace integration tests and final live Life Vault smoke tests are green. The public package remains host-neutral and intentionally excludes OpenClaw Telegram hook code, private records, and local vision/PDF runner implementations.

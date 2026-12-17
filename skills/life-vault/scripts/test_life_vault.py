@@ -10,8 +10,7 @@ import tempfile
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "skills" / "life-vault" / "scripts" / "life_vault.py"
+SCRIPT = Path(__file__).with_name("life_vault.py")
 
 
 def run_json(vault: Path, *args: str):
@@ -68,6 +67,32 @@ def main() -> int:
 
         post = run_json(vault, "search", "--query", "GU10")
         assert post and post[0]["id"] == record["id"]
+
+        prompt_record = run_json(vault, "capture", "--text", "remember Follow-up ticket")
+        follow_up_evidence = Path(tmp) / "follow-up-ticket.pdf"
+        follow_up_evidence.write_text("Example follow-up ticket evidence", encoding="utf-8")
+        attached = run_json(
+            vault,
+            "attach-evidence",
+            "--record-id",
+            prompt_record["id"],
+            "--evidence",
+            str(follow_up_evidence),
+        )
+        assert attached["id"] == prompt_record["id"]
+        assert len(attached["evidence"]) == 1
+        assert attached["evidence"][0]["sha256"]
+        assert attached["history"][-1]["changes"][0]["field"] == "evidence"
+
+        attached_again = run_json(
+            vault,
+            "attach-evidence",
+            "--record-id",
+            prompt_record["id"],
+            "--evidence",
+            str(follow_up_evidence),
+        )
+        assert len(attached_again["evidence"]) == 1
 
         enriched = run_json(
             vault,

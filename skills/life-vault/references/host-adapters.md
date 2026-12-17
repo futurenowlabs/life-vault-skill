@@ -4,6 +4,17 @@ Life Vault's reusable core is storage, provenance, correction history, enrichmen
 
 Host systems may add capture routing, OCR, vision, LLM calls, PDF rendering, external delivery, and privacy enforcement as optional adapters.
 
+## Ownership in 0.7.0-rc1
+
+By default the current agent owns both extraction and the user reply. A capture-only
+hook may store an original silently. Use intake.py begin to reuse it and obtain the
+claim before reading. Never start a second reader when a claim is active.
+Background mode is for hosts that already implement their own worker, recovery and
+notification policy. Set enrichmentPolicy.owner to background and autoEnrich to true
+only after configuring such a host. This package does not start a worker.
+The low-level enrich command is for trusted integrations and manual maintenance;
+it does not enforce the agent claim protocol.
+
 ## Adapter Responsibilities
 
 1. Detect explicit capture intent according to user or tenant configuration.
@@ -27,13 +38,15 @@ Platform adapters should normalize each upload into a local file before capture:
 
 Adapters should also enforce platform-specific size limits, MIME/type allowlists, requester permissions, private-vs-shared surface policy, and duplicate-claim behavior before calling the core CLI. Once a local path is supplied, Life Vault stores the file under `assets/<record-id>/` and records path, original path, hash, size, and content type.
 
+For prompt-first chat flows, preserve the existing text record. If the user first sends an explicit capture such as `remember ticket` and uploads the evidence shortly afterward, the adapter should call `life_vault.py attach-evidence --record-id <id> --evidence <path>` and then enrich the updated record. Do not call `capture` a second time for the follow-up evidence unless the user explicitly asks for a separate record.
+
 ## Vision, OCR, And Model Adapter
 
 Life Vault core does not choose a vision model, hold API keys, call model APIs, render PDFs, run OCR, write token ledgers, or define provider-specific prompts. Model support is entirely host-owned.
 
 Host model adapters should:
 
-1. choose the OCR, vision, PDF text, or LLM provider
+1. use only explicitly authorized routes; never infer permission from provider order or available credentials
 2. enforce evidence size, page, tile, and model-call budgets
 3. handle auth, retries, rate limits, and provider errors
 4. write any required usage ledger or billing attribution
