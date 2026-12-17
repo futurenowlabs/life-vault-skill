@@ -4,9 +4,46 @@ Life Vault is a private, facts-first vault for evidence-backed personal records.
 
 ## 0.7.0-rc1 - Agent-first attachment intake
 
-This is a preview, not a stable release. Requires Python 3.9+ with SQLite FTS5.
-Install the entire skills/life-vault directory. Keep one persistent private vault
-outside the skill directory per user. For an explicit save, the agent should run:
+Ask your agent: "Install and verify Life Vault using the instructions at
+https://github.com/futurenowlabs/life-vault-skill/tree/pre/v0.7.0-rc1/skills/life-vault."
+
+<!-- life-vault-install:start -->
+## Install and verify with your agent
+
+For this preview, use repository `futurenowlabs/life-vault-skill`, ref
+`pre/v0.7.0-rc1`, path `skills/life-vault`. Do not substitute the default branch.
+If your installer cannot parse a branch containing a slash, supply ref and path separately.
+
+1. After the user requests installation, use the host's supported skill installer.
+   Install the **whole directory**, including `SKILL.md`, `scripts/` and `references/`.
+   Check the host can run Python and use persistent private storage. If it can only
+   read the repository, say so; reading instructions is not installation.
+2. **Required:** Python 3.9+ with SQLite FTS5; standard library only.
+   No separate API key or background service is needed. Image and PDF understanding
+   depend on the host's authorized capabilities. Without them, preserve the original
+   and say what could not be read. Never switch providers to complete installation.
+3. From the installed directory run the offline checks below. Stop on failure,
+   report the missing capability and ask before changing system dependencies.
+
+```sh
+python3 scripts/check_install.py
+python3 scripts/test_life_vault.py
+python3 scripts/test_intake.py
+```
+
+4. Use an existing private vault or initialize a persistent user-only directory
+   **outside** the skill and repository. Set `SKILL` to the installed directory and
+   `VAULT` to that user's absolute vault path. Keep the same path across sessions.
+   On upgrade, back up existing data and disable duplicate readers before switching.
+   For a new vault run `python3 "$SKILL/scripts/life_vault.py" --vault-dir "$VAULT" init`.
+5. Report the installed version, location, vault path, checks, available attachment
+   capabilities and whether the host needs a reload or a new session. Do not claim
+   end-to-end success until a non-sensitive sample can be found in a fresh session.
+<!-- life-vault-install:end -->
+
+## Save an attachment
+
+From the repository root, with VAULT and FILE set to absolute paths:
 
 ```bash
 python3 skills/life-vault/scripts/intake.py begin --vault-dir "$VAULT" --evidence "$FILE" --text "Product label"
@@ -43,16 +80,16 @@ Typed structures such as document envelopes, receipt schemas, itinerary drafts, 
 ## Quick Start
 
 ```bash
-python3 skills/life-vault/scripts/life_vault.py init
-python3 skills/life-vault/scripts/life_vault.py alias-add --text "remember" --locale en
-python3 skills/life-vault/scripts/life_vault.py capture --text "remember Kitchen bulb socket E27 warm white 2700K"
-python3 skills/life-vault/scripts/life_vault.py search --query "E27 kitchen bulb"
+python3 skills/life-vault/scripts/life_vault.py --vault-dir "$VAULT" init
+python3 skills/life-vault/scripts/life_vault.py --vault-dir "$VAULT" alias-add --text "remember" --locale en
+python3 skills/life-vault/scripts/life_vault.py --vault-dir "$VAULT" capture --text "remember Kitchen bulb socket E27 warm white 2700K"
+python3 skills/life-vault/scripts/life_vault.py --vault-dir "$VAULT" search --query "E27 kitchen bulb"
 ```
 
 Attach externally extracted OCR or vision output:
 
 ```bash
-python3 skills/life-vault/scripts/life_vault.py enrich \
+python3 skills/life-vault/scripts/life_vault.py --vault-dir "$VAULT" enrich \
   --query "Kitchen bulb" \
   --extractor "example-vision-adapter" \
   --text "Example LED bulb E27 9 W 2700 K" \

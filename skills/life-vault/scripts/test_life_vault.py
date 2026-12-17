@@ -20,6 +20,8 @@ def run_json(vault: Path, *args: str):
 
 
 def main() -> int:
+    from check_install import check
+    check()
     with tempfile.TemporaryDirectory() as tmp:
         vault = Path(tmp) / "vault"
 
